@@ -1,6 +1,6 @@
 import sys
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QObject, Signal, QSettings
 from PySide6.QtGui import QFont, QTextDocument, QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -16,12 +16,29 @@ from PySide6.QtWidgets import (
     QSpinBox,
 )
 
+try:
+    import keyboard as _keyboard
+    HOTKEYS_AVAILABLE = True
+except ImportError:
+    _keyboard = None
+    HOTKEYS_AVAILABLE = False
+
 DEFAULT_TEXT = (
     "Paste or load your script in the control panel, then click "
     "\"Apply to Prompter\".\n\nUse the speed slider to auto-scroll, "
     "drag the overlay to reposition it, and enable click-through "
     "when you want it to sit invisibly on top of other windows."
 )
+
+HOTKEY_PLAY_PAUSE = "ctrl+alt+space"
+HOTKEY_CLICK_THROUGH = "ctrl+alt+c"
+HOTKEY_RESET = "ctrl+alt+r"
+
+SETTINGS = QSettings(QSettings.IniFormat, QSettings.UserScope, "GlassPrompt", "GlassPrompt")
+
+
+class HotkeyBridge(QObject):
+    triggered = Signal(str)
 
 
 class Overlay(QWidget):
@@ -147,12 +164,15 @@ class ControlPanel(QWidget):
         script_buttons.addWidget(apply_btn)
         layout.addLayout(script_buttons)
 
-        layout.addWidget(self._slider_row(
-            "Scroll speed", 0, 300, 50, self.on_speed_changed))
-        layout.addWidget(self._slider_row(
-            "Opacity", 10, 100, 35, self.on_opacity_changed))
-        layout.addWidget(self._slider_row(
-            "Font size", 12, 96, 28, self.on_font_size_changed))
+        speed_row, self.speed_slider = self._slider_row(
+            "Scroll speed", 0, 300, 50, self.on_speed_changed)
+        opacity_row, self.opacity_slider = self._slider_row(
+            "Opacity", 10, 100, 35, self.on_opacity_changed)
+        font_row, self.font_slider = self._slider_row(
+            "Font size", 12, 96, 28, self.on_font_size_changed)
+        layout.addWidget(speed_row)
+        layout.addWidget(opacity_row)
+        layout.addWidget(font_row)
 
         toggles = QHBoxLayout()
         self.mirror_check = QCheckBox("Mirror")
@@ -173,9 +193,79 @@ class ControlPanel(QWidget):
         transport.addWidget(reset_btn)
         layout.addLayout(transport)
 
+        hotkey_note = (
+            f"Hotkeys: {HOTKEY_PLAY_PAUSE} play/pause, "
+            f"{HOTKEY_CLICK_THROUGH} click-through, {HOTKEY_RESET} reset scroll"
+            if HOTKEYS_AVAILABLE
+            else "Hotkeys unavailable (install the 'keyboard' package)"
+        )
+        hotkey_label = QLabel(hotkey_note)
+        hotkey_label.setWordWrap(True)
+        hotkey_label.setStyleSheet("color: gray; font-size: 11px;")
+        layout.addWidget(hotkey_label)
+
         self.overlay.set_opacity(35)
         self.overlay.set_font_size(28)
         self.overlay.set_speed(50)
+
+        self.load_settings()
+        self.setup_hotkeys()
+
+    def setup_hotkeys(self):
+        if not HOTKEYS_AVAILABLE:
+            return
+        self.hotkey_bridge = HotkeyBridge()
+        self.hotkey_bridge.triggered.connect(self.handle_hotkey)
+        try:
+            _keyboard.add_hotkey(
+                HOTKEY_PLAY_PAUSE,
+                lambda: self.hotkey_bridge.triggered.emit("play_pause"),
+            )
+            _keyboard.add_hotkey(
+                HOTKEY_CLICK_THROUGH,
+                lambda: self.hotkey_bridge.triggered.emit("click_through"),
+            )
+            _keyboard.add_hotkey(
+                HOTKEY_RESET,
+                lambda: self.hotkey_bridge.triggered.emit("reset"),
+            )
+        except Exception:
+            pass
+
+    def handle_hotkey(self, name):
+        if name == "play_pause":
+            self.play_btn.toggle()
+        elif name == "click_through":
+            self.click_through_check.toggle()
+        elif name == "reset":
+            self.overlay.reset_scroll()
+
+    def load_settings(self):
+        geometry = SETTINGS.value("overlay/geometry")
+        if geometry is not None:
+            self.overlay.restoreGeometry(geometry)
+
+        script_text = SETTINGS.value("script_text")
+        if script_text:
+            self.editor.setPlainText(script_text)
+            self.apply_text()
+
+        self.speed_slider.setValue(int(SETTINGS.value("speed", 50)))
+        self.opacity_slider.setValue(int(SETTINGS.value("opacity", 35)))
+        self.font_slider.setValue(int(SETTINGS.value("font_size", 28)))
+        self.mirror_check.setChecked(SETTINGS.value("mirror", False, type=bool))
+        self.click_through_check.setChecked(
+            SETTINGS.value("click_through", False, type=bool)
+        )
+
+    def save_settings(self):
+        SETTINGS.setValue("overlay/geometry", self.overlay.saveGeometry())
+        SETTINGS.setValue("script_text", self.editor.toPlainText())
+        SETTINGS.setValue("speed", self.speed_slider.value())
+        SETTINGS.setValue("opacity", self.opacity_slider.value())
+        SETTINGS.setValue("font_size", self.font_slider.value())
+        SETTINGS.setValue("mirror", self.mirror_check.isChecked())
+        SETTINGS.setValue("click_through", self.click_through_check.isChecked())
 
     def _slider_row(self, label, lo, hi, default, on_change):
         container = QWidget()
@@ -195,7 +285,7 @@ class ControlPanel(QWidget):
         slider.valueChanged.connect(handle)
         row.addWidget(slider)
         row.addWidget(value_label)
-        return container
+        return container, slider
 
     def load_file(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -223,6 +313,12 @@ class ControlPanel(QWidget):
         self.overlay.set_playing(checked)
 
     def closeEvent(self, event):
+        self.save_settings()
+        if HOTKEYS_AVAILABLE:
+            try:
+                _keyboard.unhook_all()
+            except Exception:
+                pass
         QApplication.instance().quit()
         super().closeEvent(event)
 

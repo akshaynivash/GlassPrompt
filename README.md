@@ -12,11 +12,14 @@ A lightweight, translucent overlay teleprompter for your desktop. It sits on top
 - Click-through toggle, so the overlay never intercepts clicks meant for the app behind it
 - Load a script from a `.txt`/`.md` file, or paste it directly
 - Drag the overlay anywhere on screen to reposition it
+- Global hotkeys for play/pause, click-through, and reset — work even when another app (Zoom, OBS, PowerPoint, etc.) has focus
+- Settings (position, speed, opacity, font size, mirror/click-through, and last script) are remembered between runs
 
 ## Requirements
 
 - Python 3.9+
 - [PySide6](https://pypi.org/project/PySide6/)
+- [keyboard](https://pypi.org/project/keyboard/) (for global hotkeys — optional; the app still runs without it, just without hotkeys)
 
 ## Setup
 
@@ -38,7 +41,18 @@ This opens two windows:
 
 Closing the control panel closes the whole app.
 
+### Hotkeys
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+Alt+Space` | Play/pause scrolling |
+| `Ctrl+Alt+C` | Toggle click-through |
+| `Ctrl+Alt+R` | Reset scroll to top |
+
+These work globally, even while another app is focused, using the `keyboard` package's low-level input hook. On Windows, if the foreground app is running elevated (as Administrator), you'll need to run GlassPrompt as Administrator too for the hotkeys to reach it.
+
 ## Notes
 
-- When click-through is enabled, the overlay ignores all mouse input — use the control panel to turn it back off.
+- When click-through is enabled, the overlay ignores all mouse input — use the control panel or a hotkey to turn it back off.
 - Mirror mode flips the text horizontally; useful if you're projecting onto a teleprompter mirror.
+- Settings are stored per-user at `%APPDATA%\GlassPrompt\GlassPrompt.ini` (Windows). Delete this file to reset to defaults.
