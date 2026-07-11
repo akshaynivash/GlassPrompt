@@ -56,3 +56,14 @@ These work globally, even while another app is focused, using the `keyboard` pac
 - When click-through is enabled, the overlay ignores all mouse input — use the control panel or a hotkey to turn it back off.
 - Mirror mode flips the text horizontally; useful if you're projecting onto a teleprompter mirror.
 - Settings are stored per-user at `%APPDATA%\GlassPrompt\GlassPrompt.ini` (Windows). Delete this file to reset to defaults.
+
+## Building a standalone .exe
+
+To package GlassPrompt into a single portable executable (no Python install required to run it):
+
+```
+.venv\Scripts\pip install pyinstaller
+.venv\Scripts\pyinstaller --noconfirm --onefile --windowed --name GlassPrompt --hidden-import keyboard main.py
+```
+
+The result is `dist\GlassPrompt.exe`. Point a Desktop shortcut at it to launch GlassPrompt like any other app. Rebuild after any code change — the exe is a frozen snapshot, not linked to `main.py`.
